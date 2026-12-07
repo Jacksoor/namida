@@ -604,15 +604,23 @@ class PlaylistController extends PlaylistManager<TrackWithDate, Track, SortEntry
     return allPaths;
   }
 
-  /// [m3uPaths] found by a library folders listing, only the ones that aren't playlists yet are imported.
+  /// [m3uPaths] found by a library folders listing (files inside [AppDirs.M3UPlaylists]
+  /// are skipped here, they are (re-)read by [prepareM3UPlaylists] on startup instead).
+  ///
+  /// Both brand-new files and ones already linked to a playlist are (re-)parsed, so entries
+  /// added to a known playlist's `.m3u` by another app are picked up when the app is opened,
+  /// not only after a manual full re-index.
+  ///
+  /// Re-reading does not rewrite the files: [prepareM3UPlaylists] updates existing playlists
+  /// with `tracksFromNewSource` (which doesn't trigger a write-back), and writes to files
+  /// outside the own dir are gated by `enableM3USync` anyway.
   Future<void> importListedM3UFiles(Set<String> m3uPaths) async {
     if (m3uPaths.isEmpty) return;
     await waitForM3UPlaylistsLoad;
-    final knownNamesByPath = _getM3UPlaylistsNamesByPath();
     final ownDir = AppDirs.M3UPlaylists;
-    final newPaths = m3uPaths.where((path) => !knownNamesByPath.containsKey(path) && !p.isWithin(ownDir, path)).toSet();
-    if (newPaths.isEmpty) return;
-    await prepareM3UPlaylists(forPaths: newPaths);
+    final pathsToSync = m3uPaths.where((path) => !p.isWithin(ownDir, path)).toSet();
+    if (pathsToSync.isEmpty) return;
+    await prepareM3UPlaylists(forPaths: pathsToSync);
   }
 
   /// the listing imports new files through [importListedM3UFiles].
