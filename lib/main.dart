@@ -509,6 +509,28 @@ void _initLifeCycle() {
   NamidaChannel.inst.addOnResume(WaveformController.inst.calculateUIWaveform);
   NamidaChannel.inst.addOnResume(NamidaEffects.refreshSeasonIfDue);
   NamidaChannel.inst.addOnResume(EggsController.inst.refreshDateEggIfDue);
+  NamidaChannel.inst.addOnResume(_refreshLibraryOnResumeIfDue);
+}
+
+// -- `refreshOnStartup` only runs at cold process start (Indexer._prepareTracksFile), so files
+// -- added by another app while namida was backgrounded weren't picked up on returning to it.
+// -- here we repeat the same light diff when the activity resumes, gated by the same setting and
+// -- debounced so a quick app-switch (or the resume right after startup) doesn't trigger a scan.
+DateTime _lastLibraryResumeRefresh = DateTime.now();
+const _libraryResumeRefreshMinInterval = Duration(seconds: 20);
+
+void _refreshLibraryOnResumeIfDue() {
+  if (!settings.refreshOnStartup.value) return;
+  if (Indexer.inst.isIndexing.value) return; // -- skip silently instead of the "another process" snackbar
+  final now = DateTime.now();
+  if (now.difference(_lastLibraryResumeRefresh) < _libraryResumeRefreshMinInterval) return;
+  _lastLibraryResumeRefresh = now;
+  // -- same invocation as the startup refresh: additions/modifications only, no deletions, no snackbar.
+  // -- the folder scan also re-syncs library-folder .m3u files (see Indexer.getAudioFilesForRefresh).
+  Indexer.inst.refreshLibraryAndCheckForDiff(allowDeletion: false, showFinishedSnackbar: false, reorganizeIfUnchanged: false);
+  // -- own-dir (<storage>/Namida/M3U Playlists) files aren't touched by the indexer scan; re-read them
+  // -- too so entries added there by another app show up on resume.
+  PlaylistController.inst.prepareM3UPlaylists();
 }
 
 Future<void> _clearIntentCachedFiles() async {
